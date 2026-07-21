@@ -1,0 +1,11 @@
+fastapi
+uvicorn[standard]
+motor
+python-dotenv
+scikit-learn
+joblib
+python-multipart
+twilio
+openai
+pydantic
+pydantic-settings

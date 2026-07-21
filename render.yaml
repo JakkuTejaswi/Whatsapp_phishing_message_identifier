@@ -1,0 +1,30 @@
+services:
+  - type: web
+    name: phishing-detection-bot
+    runtime: python
+    pythonVersion: 3.10.0
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: MONGODB_URI
+        sync: false
+        description: "MongoDB connection URI (Atlas or local)"
+      
+      - key: DB_NAME
+        value: phishing_bot_db
+      
+      - key: TWILIO_ACCOUNT_SID
+        sync: false
+        description: "Twilio Account SID (available in Twilio Console)"
+
+      - key: TWILIO_AUTH_TOKEN
+        sync: false
+        description: "Twilio Auth Token (available in Twilio Console)"
+
+      - key: TWILIO_WHATSAPP_NUMBER
+        sync: false
+        description: "Twilio Sandbox or Production WhatsApp number (e.g., whatsapp:+14155238886)"
+
+      - key: OPENAI_API_KEY
+        sync: false
+        description: "OpenAI API Key for explaining borderline cases"

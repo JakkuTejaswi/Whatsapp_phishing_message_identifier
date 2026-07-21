@@ -1,0 +1,144 @@
+# Phishing & Smishing Detection WhatsApp Bot
+
+A FastAPI-based hybrid (rule-based + machine learning) phishing and smishing detection backend designed to analyze SMS/WhatsApp message forwards and return real-time risk assessments, explanations, and advice via a Twilio WhatsApp webhook.
+
+---
+
+## 🚀 Key Features
+
+* **Hybrid Scoring Engine**: 50/50 combined scoring between a rule-based engine and a trained Logistic Regression TF-IDF model.
+* **Smart Overrides**: Custom overrides for trusted domains (minimizing false positives on legitimate brands like Google, Flipkart, Amazon) and critical credentials inquiries (OTP/PIN/passwords).
+* **Robust Edge Case Handling**: Validates empty/whitespace messages, enforces maximum length checks (2000 chars), and handles non-text media forwards gracefully with a `"please forward text only"` prompt.
+* **Explainable AI**: Integration with fallback heuristic reasoning and LLM explanation layer for borderline cases (score 0.35 to 0.65).
+* **Feedback Retraining Loop**: Users can reply `"wrong"` to mark incorrect verdicts, logging the raw message and correction directly to MongoDB.
+
+---
+
+## 🛠️ Project Structure
+
+```
+Phishing_bot/
+├── app/
+│   ├── config.py           # Configuration settings loaded from .env
+│   ├── database.py         # Async MongoDB client setup
+│   ├── llm_reasoner.py     # AI-based explanation layer and Fallback Heuristics
+│   ├── main.py             # FastAPI entrypoint, webhook & API check endpoints
+│   ├── ml_classifier.py    # TF-IDF Vectorizer and Logistic Regression predictor
+│   ├── models.py           # Pydantic schemas for request, response, and DB logging
+│   └── rule_engine.py      # Rule-based heuristics (regex, keywords, domain checks)
+├── tests/
+│   ├── run_tests.py        # Automated API endpoint validation tests
+│   ├── test_twilio_webhook.py  # Mock Twilio TwiML integration tests
+│   └── tune_thresholds.py  # Parameter grid search & threshold evaluation
+├── tmp/
+│   └── utf8_grid_search_output.txt  # Evaluation & optimal threshold report
+├── requirements.txt        # Python dependency manifest
+└── README.md               # Setup and verification manual
+```
+
+---
+
+## ⚙️ Initial Configuration & Installation
+
+### 1. Prerequisites
+Ensure you have the following installed on your system:
+* **Python 3.10+**
+* **MongoDB** (running locally on port 27017 or a MongoDB Atlas URI)
+
+### 2. Setup Virtual Environment
+Run the following commands in your terminal:
+```bash
+# Clone or navigate to the repository folder
+cd Phishing_bot
+
+# Create and activate virtual environment
+python -m venv venv
+venv\Scripts\activate       # On Windows
+source venv/bin/activate    # On macOS/Linux
+
+# Install dependencies
+pip install -r requirements.txt
+```
+
+### 3. Environment Variables
+Create a file named `.env` in the root directory based on `.env.example`:
+```env
+MONGODB_URI=mongodb://localhost:27017
+DB_NAME=phishing_bot_db
+TWILIO_ACCOUNT_SID=your_twilio_account_sid
+TWILIO_AUTH_TOKEN=your_twilio_auth_token
+TWILIO_WHATSAPP_NUMBER=whatsapp:+14155238886
+OPENAI_API_KEY=your_openai_api_key
+PORT=8000
+HOST=127.0.0.1
+```
+
+---
+
+## 📈 Parameter Tuning & Grid Search Results
+
+To find the optimal scoring weights and classification thresholds, we ran our automated grid search suite on **26 diverse test cases** (comprising English, Hinglish, obvious phishing, fake helpline call redirections, and tricky bordering inputs).
+
+### Optimal Parameters Found
+* **Rule Engine Weight**: `0.50`
+* **ML Classifier Weight**: `0.50`
+* **Suspicious Threshold**: `0.45`
+* **Phishing Threshold**: `0.60`
+* **Final Test Set Accuracy**: **`92.31%`** (24/26 cases classified correctly)
+
+### Mismatch Analysis
+Under the optimal configuration, only a couple of borderline / safe warnings were flagged as suspicious to prioritize safety:
+1. *Phishing Advisory Warning* (Contains safety advice cautioning users about PIN/OTP requests, but itself is safe) - Expected: `safe` | Predicted: `suspicious` (0.48 score) due to rule triggers.
+2. *Gift Voucher Link* (Borderline gift voucher congrats link) - Expected: `suspicious` | Predicted: `phishing` (0.72 score) due to high ML phishing probability (0.85).
+
+---
+
+## 🖥️ Local Execution & Verification
+
+### 1. Run the FastAPI Server
+Start Uvicorn to run the local FastAPI app:
+```bash
+python -m uvicorn app.main:app --port 8000 --reload
+```
+
+### 2. Run Automated Endpoint Verification Tests
+In a new terminal window (with the venv activated), execute:
+```bash
+python tests/run_tests.py
+```
+
+### 3. Run Twilio Webhook Tests
+Simulate a Twilio WhatsApp message payload check:
+```bash
+python tests/test_twilio_webhook.py
+```
+
+---
+
+## 📲 Twilio WhatsApp Sandbox Integration
+
+To forward real WhatsApp messages to the bot during local development:
+1. Set up an [ngrok](https://ngrok.com/) tunnel to expose your local port `8000`:
+   ```bash
+   ngrok http 8000
+   ```
+2. Copy the forwarding HTTPS URL generated by ngrok (e.g. `https://xxxx.ngrok-free.app`).
+3. Log in to the [Twilio Console](https://console.twilio.com/), go to **Messaging > Try it Out > Send a WhatsApp Message**.
+4. Set the **Webhook URL** for incoming messages to your tunnel URL followed by `/webhook/twilio`, e.g.:
+   `https://xxxx.ngrok-free.app/webhook/twilio`
+5. Save settings, send join code to the Twilio Sandbox WhatsApp number, and begin testing.
+
+---
+
+## 🧪 2-3 Minute Live Demo Validation Flow
+
+Here is a recommended progression of messages to send to the WhatsApp bot to showcase its intelligence and edge-case resilience:
+
+| # | Message Type | Sample Text / Payload | Expected Bot Response | What it demonstrates |
+|---|---|---|---|---|
+| **1** | **Obvious Phishing** | *"Apka SBI credit card block ho gaya hai. KYC complete karein is link par: http://sbi-verify.xyz/login"* | 🚨 **Likely PHISHING** + detailed "Why" & safety "Advice" | Hinglish parsing, untrusted TLD blocking (`.xyz`), and combined high-risk scoring. |
+| **2** | **Helpline Call Redirection** | *"Dear customer, apka electricity bill pending hai. Aaj raat connection cut ho jayega. Urgent contact helpline: 9283748293"* | 🚨 **Likely PHISHING** | Smishing detection for helpline scam numbers paired with high-urgency keywords without a URL. |
+| **3** | **Legitimate / Trusted Domain** | *"Your order from Flipkart has been dispatched! Track it on the official app: https://www.flipkart.com/orders"* | 🟢 **SAFE** | Trusted domain overrides ensuring no false positives on legitimate brands. |
+| **4** | **Tricky Borderline** | *"Please reset your password by replying to this message with your current OTP."* | ⚠️ **SUSPICIOUS** | OTP credential request detection without links, categorized as Suspicious. |
+| **5** | **Edge Cases** | *Send an Image, PDF, or empty text forward.* | *"please forward text only"* | Graceful handling of unsupported media and empty text formats. |
+| **6** | **User Feedback Loop** | *"wrong"* | *"Thank you for your feedback! We've recorded this correction..."* | Database logging, retrieval of historical verdicts, and recording feedback for retraining. |
